@@ -6,7 +6,7 @@ import zipfile
 from dataclasses import asdict, dataclass
 import re
 
-import altair as alt
+import plotly.graph_objects as go
 import pandas as pd
 import streamlit as st
 
@@ -477,49 +477,38 @@ def detail_column_config() -> dict[str, object]:
     return config
 
 
-def make_chart(case_view: CaseView, highlighted_scenario: str) -> alt.Chart:
-    color_domain = [bundle.label for bundle in case_view.bundles]
-    color_range = [CHART_COLORS.get(label, "#444444") for label in color_domain]
-    highlight_test = alt.datum.Szenario == highlighted_scenario
+def make_chart(case_view: CaseView, highlighted_scenario: str) -> go.Figure:
+    figure = go.Figure()
+    for bundle in case_view.bundles:
+        scenario_name = bundle.label
+        scenario_rows = case_view.chart_df[case_view.chart_df["Szenario"] == scenario_name].sort_values("Jahr")
+        is_highlighted = scenario_name == highlighted_scenario
+        color = CHART_COLORS.get(scenario_name, "#444444")
 
-    base = alt.Chart(case_view.chart_df).encode(
-        x=alt.X("Jahr:Q", title="Jahr", axis=alt.Axis(format="d", tickMinStep=1)),
-        y=alt.Y("Wert:Q", title="Portfoliowert"),
-        color=alt.Color(
-            "Szenario:N",
-            scale=alt.Scale(domain=color_domain, range=color_range),
-            legend=alt.Legend(title=None, orient="bottom"),
-        ),
-        tooltip=[
-            alt.Tooltip("Szenario:N", title="Szenario"),
-            alt.Tooltip("Jahr:Q", title="Jahr", format="d"),
-            alt.Tooltip("Wert:Q", title="Portfoliowert", format=",.2f"),
-        ],
+        figure.add_trace(
+            go.Scatter(
+                x=scenario_rows["Jahr"],
+                y=scenario_rows["Wert"],
+                mode="lines+markers",
+                name=scenario_name,
+                line={"color": color, "width": 4 if is_highlighted else 2},
+                marker={"color": color, "size": 7 if is_highlighted else 5},
+                opacity=1.0 if is_highlighted else 0.45,
+                hovertemplate="Szenario=%{fullData.name}<br>Jahr=%{x}<br>Portfoliowert=%{y:,.2f}<extra></extra>",
+            )
+        )
+
+    figure.update_layout(
+        height=380,
+        margin={"l": 10, "r": 10, "t": 10, "b": 10},
+        template="plotly_white",
+        legend={"orientation": "h", "yanchor": "top", "y": -0.2, "xanchor": "left", "x": 0},
+        xaxis_title="Jahr",
+        yaxis_title="Portfoliowert",
     )
-
-    lines = base.mark_line().encode(
-        strokeWidth=alt.condition(highlight_test, alt.value(3.6), alt.value(2.0)),
-        opacity=alt.condition(highlight_test, alt.value(1.0), alt.value(0.45)),
-    )
-
-    final_points = case_view.chart_df.sort_values("Jahr").groupby("Szenario", as_index=False).tail(1)
-    points = alt.Chart(final_points).mark_point(filled=True, size=70).encode(
-        x="Jahr:Q",
-        y="Wert:Q",
-        color=alt.Color(
-            "Szenario:N",
-            scale=alt.Scale(domain=color_domain, range=color_range),
-            legend=None,
-        ),
-        opacity=alt.condition(highlight_test, alt.value(1.0), alt.value(0.75)),
-        tooltip=[
-            alt.Tooltip("Szenario:N", title="Szenario"),
-            alt.Tooltip("Jahr:Q", title="Jahr", format="d"),
-            alt.Tooltip("Wert:Q", title="Portfoliowert", format=",.2f"),
-        ],
-    )
-
-    return (lines + points).properties(height=360)
+    figure.update_xaxes(dtick=1)
+    figure.update_yaxes(tickformat=",.0f")
+    return figure
 
 
 def sanitize_filename(value: str) -> str:
@@ -657,7 +646,7 @@ def render_chart_tab(case_views: dict[str, CaseView]) -> None:
             options=[bundle.label for bundle in case_view.bundles],
             key=f"chart_scenario_{case_key}",
         )
-        st.altair_chart(make_chart(case_view, selected_scenario), use_container_width=True)
+        st.plotly_chart(make_chart(case_view, selected_scenario), use_container_width=True, config={'displayModeBar': False})
         st.caption("Verlauf der Jahresendwerte vor Schlussverkauf und finaler Endausschuettung.")
         st.markdown("")
 
@@ -738,4 +727,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
 
